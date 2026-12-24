@@ -22,6 +22,7 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { NotificationsGateway } from '../notifications/notifications.gateway.js';
+import { OrderRole } from '../common/decorators/order-roles.decorator.js';
 
 import { CreateOrderDto } from './dto/create-order.dto.js';
 import { UpdateOrderDto } from './dto/update-order.dto.js';
@@ -137,13 +138,15 @@ export class OrdersService {
 
     if (userId) {
       whereCondition.OR = [
-        { visibility: OrderVisibility.PUBLIC },
+        { visibility: OrderVisibility.PUBLIC, status: OrderStatus.OPEN },
         { creatorId: userId },
+        { pickupHeroId: userId },
         { admins: { some: { userId, deleted_at: null } } },
         { participants: { some: { userId, deleted_at: null } } },
       ];
     } else {
       whereCondition.visibility = OrderVisibility.PUBLIC;
+      whereCondition.status = OrderStatus.OPEN;
     }
 
     const orders = await this.prisma.order.findMany({
@@ -335,12 +338,19 @@ export class OrdersService {
 
     const isCreator = requestingUserId === order.creatorId;
     const isAdmin = order.admins?.some((a) => a.userId === requestingUserId);
+    const isPickupHero = requestingUserId === order.pickupHeroId;
     const isParticipant = order.participants?.some((p) => p.userId === requestingUserId);
 
-    // VIP protection check
-    if (order.visibility === OrderVisibility.VIP && !isCreator && !isAdmin && !isParticipant) {
-      throw new ForbiddenException('This is a private VIP order. Please join using the invite link or passcode.');
+    if (!isCreator && !isAdmin && !isPickupHero && !isParticipant) {
+      throw new ForbiddenException('You must be a member of this order to view its details.');
     }
+
+    const myRoles: OrderRole[] = [];
+    if (isCreator) myRoles.push('CREATOR');
+    if (isAdmin) myRoles.push('ADMIN');
+    if (isPickupHero) myRoles.push('PICKUP_HERO');
+    if (isParticipant) myRoles.push('PARTICIPANT');
+    const userRole = myRoles[0];
 
     // Sanitize VIP password
     const { vipPassword: _vipPassword, ...safeOrder } = order;
@@ -397,7 +407,8 @@ export class OrdersService {
         myItems,
         myItemsTotal: Math.round(myItemsTotal * 100) / 100,
         isDeadlinePassed,
-        userRole: isCreator ? 'CREATOR' : isAdmin ? 'ADMIN' : isParticipant ? 'PARTICIPANT' : 'GUEST',
+        userRole,
+        myRoles,
       };
     }
 
@@ -406,7 +417,8 @@ export class OrdersService {
       myItems,
       myItemsTotal: Math.round(myItemsTotal * 100) / 100,
       isDeadlinePassed,
-      userRole: isCreator ? 'CREATOR' : isAdmin ? 'ADMIN' : isParticipant ? 'PARTICIPANT' : 'GUEST',
+      userRole,
+      myRoles,
     };
   }
 

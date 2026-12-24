@@ -12,7 +12,12 @@ import {
 import { OrdersService } from './orders.service.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
 import { OptionalJwtAuthGuard } from '../common/guards/optional-jwt-auth.guard.js';
+import { OrderRoleGuard } from '../common/guards/order-role.guard.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
+import {
+  ALL_ORDER_ROLES,
+  OrderRoles,
+} from '../common/decorators/order-roles.decorator.js';
 import { OrderStatus, User } from '@prisma/client';
 import { CreateOrderDto } from './dto/create-order.dto.js';
 import { UpdateOrderDto } from './dto/update-order.dto.js';
@@ -35,25 +40,27 @@ export class OrdersController {
     return this.ordersService.createOrder(user.id, dto);
   }
 
-  // GET /orders - List all public orders or user orders
+  // GET /orders - List OPEN public orders or user's own orders
   @UseGuards(OptionalJwtAuthGuard)
   @Get()
   async findAll(@CurrentUser() user?: User) {
     return this.ordersService.getOrders(user?.id);
   }
 
-  // GET /orders/:id - Get full order details, tracking info, and Pickup Hero
-  @UseGuards(OptionalJwtAuthGuard)
+  // GET /orders/:id - Get full order details, tracking info, and Pickup Hero (members only)
+  @UseGuards(JwtAuthGuard, OrderRoleGuard)
+  @OrderRoles(...ALL_ORDER_ROLES)
   @Get(':id')
   async findOne(
     @Param('id', ParseIntPipe) id: number,
-    @CurrentUser() user?: User,
+    @CurrentUser() user: User,
   ) {
-    return this.ordersService.getOrderDetails(id, user?.id);
+    return this.ordersService.getOrderDetails(id, user.id);
   }
 
   // GET /orders/:id/my-items - Track the items currently included by the authenticated user
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, OrderRoleGuard)
+  @OrderRoles(...ALL_ORDER_ROLES)
   @Get(':id/my-items')
   async getMyItems(
     @Param('id', ParseIntPipe) id: number,
@@ -63,7 +70,8 @@ export class OrdersController {
   }
 
   // PATCH /orders/:id - Update order metadata (creator or co-admin)
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, OrderRoleGuard)
+  @OrderRoles('CREATOR', 'ADMIN')
   @Patch(':id')
   async update(
     @Param('id', ParseIntPipe) id: number,
@@ -74,7 +82,8 @@ export class OrdersController {
   }
 
   // PATCH /orders/:id/status - Update order status (creator or co-admin)
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, OrderRoleGuard)
+  @OrderRoles('CREATOR', 'ADMIN')
   @Patch(':id/status')
   async updateStatus(
     @Param('id', ParseIntPipe) id: number,
@@ -85,7 +94,8 @@ export class OrdersController {
   }
 
   // POST /orders/:id/settle - Creator transitions status to SETTLING and adds extra/delivery fee
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, OrderRoleGuard)
+  @OrderRoles('CREATOR', 'ADMIN')
   @Post(':id/settle')
   async settle(
     @Param('id', ParseIntPipe) id: number,
@@ -96,7 +106,8 @@ export class OrdersController {
   }
 
   // POST /orders/:id/lock - Lock the order before placing with restaurant
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, OrderRoleGuard)
+  @OrderRoles('CREATOR', 'ADMIN')
   @Post(':id/lock')
   async lock(
     @Param('id', ParseIntPipe) id: number,
@@ -117,7 +128,8 @@ export class OrdersController {
   }
 
   // POST /orders/:id/leave - Leave order as participant
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, OrderRoleGuard)
+  @OrderRoles(...ALL_ORDER_ROLES)
   @Post(':id/leave')
   async leave(
     @Param('id', ParseIntPipe) id: number,
@@ -127,7 +139,8 @@ export class OrdersController {
   }
 
   // POST /orders/:id/admins - Assign co-admin
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, OrderRoleGuard)
+  @OrderRoles('CREATOR')
   @Post(':id/admins')
   async assignAdmin(
     @Param('id', ParseIntPipe) id: number,
@@ -138,7 +151,8 @@ export class OrdersController {
   }
 
   // DELETE /orders/:id/admins/:userId - Remove co-admin
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, OrderRoleGuard)
+  @OrderRoles('CREATOR')
   @Delete(':id/admins/:userId')
   async removeAdmin(
     @Param('id', ParseIntPipe) id: number,
@@ -153,7 +167,8 @@ export class OrdersController {
   // ---------------------------------------------------------------------------
 
   // POST /orders/:id/pick-hero - Randomly pick a Pickup Hero (Order Creator is excepted!)
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, OrderRoleGuard)
+  @OrderRoles('CREATOR', 'ADMIN')
   @Post(':id/pick-hero')
   async pickHero(
     @Param('id', ParseIntPipe) id: number,
@@ -163,7 +178,8 @@ export class OrdersController {
   }
 
   // POST /orders/:id/arrived - Broadcast live "Order Arrived" notification to all participants
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, OrderRoleGuard)
+  @OrderRoles('CREATOR', 'ADMIN', 'PICKUP_HERO')
   @Post(':id/arrived')
   async notifyArrived(
     @Param('id', ParseIntPipe) id: number,
@@ -177,7 +193,8 @@ export class OrdersController {
   // ---------------------------------------------------------------------------
 
   // POST /orders/:id/front-payers - Record upfront payment made to delivery driver
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, OrderRoleGuard)
+  @OrderRoles(...ALL_ORDER_ROLES)
   @Post(':id/front-payers')
   async addFrontPayer(
     @Param('id', ParseIntPipe) id: number,
@@ -188,6 +205,8 @@ export class OrdersController {
   }
 
   // GET /orders/:id/front-payers - List all upfront payers for this order
+  @UseGuards(JwtAuthGuard, OrderRoleGuard)
+  @OrderRoles(...ALL_ORDER_ROLES)
   @Get(':id/front-payers')
   async getFrontPayers(@Param('id', ParseIntPipe) id: number) {
     return this.ordersService.getFrontPayers(id);
@@ -198,7 +217,8 @@ export class OrdersController {
   // ---------------------------------------------------------------------------
 
   // POST /orders/:id/items - Add an item to the order
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, OrderRoleGuard)
+  @OrderRoles(...ALL_ORDER_ROLES)
   @Post(':id/items')
   async addItem(
     @Param('id', ParseIntPipe) id: number,
@@ -209,7 +229,8 @@ export class OrdersController {
   }
 
   // PATCH /orders/:id/items/:itemId - Update an item
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, OrderRoleGuard)
+  @OrderRoles(...ALL_ORDER_ROLES)
   @Patch(':id/items/:itemId')
   async updateItem(
     @Param('id', ParseIntPipe) id: number,
@@ -221,7 +242,8 @@ export class OrdersController {
   }
 
   // DELETE /orders/:id/items/:itemId - Delete an item
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, OrderRoleGuard)
+  @OrderRoles(...ALL_ORDER_ROLES)
   @Delete(':id/items/:itemId')
   async removeItem(
     @Param('id', ParseIntPipe) id: number,
@@ -236,13 +258,16 @@ export class OrdersController {
   // ---------------------------------------------------------------------------
 
   // GET /orders/:id/bills - Returns the bill breakdown (allowed only when SETTLING or COMPLETED)
+  @UseGuards(JwtAuthGuard, OrderRoleGuard)
+  @OrderRoles(...ALL_ORDER_ROLES)
   @Get(':id/bills')
   async getBillBreakdown(@Param('id', ParseIntPipe) id: number) {
     return this.ordersService.getBillBreakdown(id);
   }
 
   // POST /orders/:id/pay-cash - Participant submits payment (with change tracker & Instapay reference)
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, OrderRoleGuard)
+  @OrderRoles(...ALL_ORDER_ROLES)
   @Post(':id/pay-cash')
   async payCash(
     @Param('id', ParseIntPipe) id: number,
@@ -253,7 +278,8 @@ export class OrdersController {
   }
 
   // POST /orders/:id/reimbursements/:participantId/return-change - Mark change as returned to participant
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, OrderRoleGuard)
+  @OrderRoles(...ALL_ORDER_ROLES)
   @Post(':id/reimbursements/:participantId/return-change')
   async returnChange(
     @Param('id', ParseIntPipe) id: number,
@@ -264,7 +290,8 @@ export class OrdersController {
   }
 
   // POST /orders/:id/reimbursements/:participantId/confirm - Confirm receipt of payment
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, OrderRoleGuard)
+  @OrderRoles(...ALL_ORDER_ROLES)
   @Post(':id/reimbursements/:participantId/confirm')
   async confirmPayment(
     @Param('id', ParseIntPipe) id: number,
